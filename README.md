@@ -1,25 +1,81 @@
-# EvoAgent PR Reviewer
+# EvoAgent · 多智能体代码审查系统
+
+> 接入 GitHub PR Webhook，自动完成多角色 LLM 代码审查：Lead 分诊与综合、Security / Correctness 双 Worker 取证、Critic 盲审挑战，最终输出结构化问题、修复建议与测试建议，并可一键创建自动修复分支。
+
+[![Python](https://img.shields.io/badge/Python-3.11-blue)](https://www.python.org/)
+[![LLM](https://img.shields.io/badge/LLM-OpenAI%20compatible%20%C2%B7%20DeepSeek-orange)](README.md#模型配置)
+[![Storage](https://img.shields.io/badge/Storage-SQLite%20%C2%B7%20PostgreSQL%20%C2%B7%20Redis-lightgrey)](README.md#快速开始)
+[![Observability](https://img.shields.io/badge/Observability-Prometheus%20%C2%B7%20OpenTelemetry%20%C2%B7%20审计日志-teal)](README.md#api)
+
+## 目录
+
+- [项目简介](#项目简介)
+- [界面截图](#界面截图)
+- [快速开始](#快速开始)
+- [模型配置](#模型配置)
+- [GitHub Webhook](#github-webhook)
+- [API](#api)
+- [架构](#架构)
+- [Skills 的定位与编写方式](#skills-的定位与编写方式)
+
+## 项目简介
+
+EvoAgent 是一个自研 Agent Runtime 驱动的 PR 审查系统，核心能力包括：
+
+**审查与修复闭环**
 
 - 审查统一 diff，输出结构化问题、修复建议和测试建议
 - GitHub `pull_request` webhook（`opened`、`reopened`、`synchronize`）
 - `agentic` 运行模式：Lead、Security、Correctness/Reliability、Critic 多 Agent 协作
-- SQLite 保存任务状态、执行轨迹和最终报告
-- JSON API 与 Markdown 报告
-- webhook HMAC-SHA256 签名校验，以及可选的 GitHub PR 评论回写
-- Web 管理台、任务 Dashboard 与 Prometheus 指标
-- 普通任务采用固定单轮多 Agent 协作（Lead 2 次、双 Worker 各 1 次、Critic 1 次，共 5 次 LLM 调用）；高风险任务最多允许一轮 Worker 返工
 - LLM unified patch、AST/CST、沙箱前后测试对比与仅 Draft PR 的修复闭环
-- PostgreSQL、Redis 生产模式
-- 失败案例回流、提示词评测、版本激活与回滚
+- 自动修复只覆盖可确定安全的规则（调试输出、`shell=True`、硬编码凭据等），结果始终提交到新的 `evoagent/fix-pr-*` 分支，不直接修改源分支
+
+**运行时与编排**
+
 - 自研 Agent Runtime、持久化 checkpoint、执行预算与任务断点续跑
 - 带 Tool Registry、参数 Schema 校验和结构化 Observation 的 Agent Loop
+- 普通任务采用固定单轮多 Agent 协作（Lead 2 次、双 Worker 各 1 次、Critic 1 次，共 5 次 LLM 调用）；高风险任务最多允许一轮 Worker 返工
 - 确认反馈的租户/仓库隔离记忆、检索与过期清理
+
+**队列与可靠性**
+
 - Redis Streams ACK、Worker 租约、指数退避重试和死信队列
 - Webhook delivery 幂等、重放时间窗与评论 upsert
+- SQLite 保存任务状态、执行轨迹和最终报告；PostgreSQL、Redis 生产模式
+
+**安全与治理**
+
 - 用户登录、RBAC、租户/仓库隔离和不可变管理审计
 - 动态 Skill manifest 校验、签名校验和隔离进程沙箱
 - 自动修复后的编译/测试门禁、灰度发布与影子流量
+
+**可观测与演进**
+
+- JSON API 与 Markdown 报告
+- Webhook HMAC-SHA256 签名校验，以及可选的 GitHub PR 评论回写
+- Web 管理台、任务 Dashboard 与 Prometheus 指标
 - OpenTelemetry Trace、Prometheus 指标和持久化告警
+- 失败案例回流、提示词评测、版本激活与回滚
+
+## 界面截图
+
+以下截图来自本地完整运行的控制台（SQLite 存储 + 自定义模型端点），演示了从登录到审查完成的真实流程：对 `demo/api` PR #12 的 diff（新增 `eval(user_input)` 与 TODO）发起 `agentic` 审查，系统检出 1 个 critical 安全问题和 1 个 low 质量问题，整体风险判定为 high。
+
+| 登录控制台 | 运行总览 |
+|---|---|
+| ![登录控制台](docs/readme-shots/01-login.png) | ![运行总览](docs/readme-shots/02-overview.png) |
+
+| 发起审查 | 审查结果 |
+|---|---|
+| ![发起审查](docs/readme-shots/03-review-form.png) | ![审查结果](docs/readme-shots/04-review-result.png) |
+
+| 任务中心 | 任务报告与反馈 |
+|---|---|
+| ![任务中心](docs/readme-shots/05-tasks.png) | ![任务报告](docs/readme-shots/06-task-report.png) |
+
+| Skills 注册中心 | 演进实验室 |
+|---|---|
+| ![Skills 注册中心](docs/readme-shots/07-skills.png) | ![演进实验室](docs/readme-shots/08-evolution.png) |
 
 ## 快速开始
 
